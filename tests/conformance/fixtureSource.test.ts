@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { loadFixtures } from "./fixtures.js";
+import { type FixtureCase, loadFixtures } from "./fixtures.js";
 
 /**
  * `source` is documented in CLAUDE.md as a fixed vocabulary and was enforced
@@ -11,6 +11,7 @@ import { loadFixtures } from "./fixtures.js";
 const KNOWN_SOURCES = [
   "skatteverket",
   "medcom",
+  "dvv",
   "public-organization",
   "unissuable",
   "constructed",
@@ -62,14 +63,52 @@ test("no constructed fixture parses", () => {
   expect(parsing).toStrictEqual([]);
 });
 
-/** Exception 1 turns on why the digits cannot have been issued, so the fixture has to say. */
-test("every unissuable fixture explains itself", () => {
-  const unexplained = cases
+function unexplainedFixturesFrom(source: string): string[] {
+  return cases
     .filter(
-      (item) =>
-        item.source === "unissuable" && item.provenanceNote === undefined
+      (item) => item.source === source && item.provenanceNote === undefined
     )
     .map((item) => item.id);
+}
 
-  expect(unexplained).toStrictEqual([]);
+/** Exception 1 turns on why the digits cannot have been issued, so the fixture has to say. */
+test("every unissuable fixture explains itself", () => {
+  expect(unexplainedFixturesFrom("unissuable")).toStrictEqual([]);
+});
+
+/**
+ * Exception 3 turns on the individual number being inside the 900-999 block DVV
+ * states it does not issue from, and on DVV having published the code itself.
+ * Neither is visible in the digits, so the fixture has to say — exactly as
+ * `unissuable` has to name the digits the registry cannot issue and
+ * `public-organization` has to state its third digit.
+ */
+test("every dvv fixture explains itself", () => {
+  expect(unexplainedFixturesFrom("dvv")).toStrictEqual([]);
+});
+
+/**
+ * Exception 3 covers Finnish personal identity codes and nothing else, so a
+ * fixture from another country marked this way would be leaning on reasoning
+ * that does not reach it.
+ *
+ * Tested against what the fixture *asserts* rather than what its id starts
+ * with. The first version of this check required the id to begin `fi-`, which
+ * was a proxy and immediately a wrong one: the ambiguity corpus names its files
+ * by country pair, so `ambiguous-fi-se-…` is as Finnish as anything in
+ * `spec/fixtures/fi/` and failed a check that was only ever trying to catch a
+ * Danish or Swedish fixture claiming the carve-out.
+ */
+const NAMES_FINLAND = (item: FixtureCase): boolean =>
+  item.issuedBy === "FI" ||
+  item.scheme === "fi-personal-identity-code" ||
+  item.recognizedCountry === "FI" ||
+  (item.detected ?? []).includes("fi-personal-identity-code");
+
+test("only fixtures about a Finnish code claim the dvv carve-out", () => {
+  const misplaced = cases
+    .filter((item) => item.source === "dvv" && !NAMES_FINLAND(item))
+    .map((item) => item.id);
+
+  expect(misplaced).toStrictEqual([]);
 });

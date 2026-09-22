@@ -42,6 +42,30 @@ export class ParseOutcome {
     return this.candidateList;
   }
 
+  /**
+   * The countries the candidates resolved under, in no priority order.
+   *
+   * Never falls back to recognizedCountry(): a caller handed one country could
+   * not then tell whether it parsed the value or merely might have. Merging the
+   * two is a decision, so it belongs at the call site where it is visible.
+   *
+   * Written as a loop rather than a Set to stay shaped like its PHP counterpart,
+   * which cannot use one -- the same reason this surface uses methods throughout.
+   */
+  candidateCountries(): readonly Country[] {
+    const countries: Country[] = [];
+
+    for (const candidate of this.candidateList) {
+      const country = candidate.country();
+
+      if (!countries.includes(country)) {
+        countries.push(country);
+      }
+    }
+
+    return countries;
+  }
+
   isAmbiguous(): boolean {
     return this.candidateList.length > 1;
   }

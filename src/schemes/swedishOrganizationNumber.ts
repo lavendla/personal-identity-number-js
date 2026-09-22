@@ -52,5 +52,6 @@ export function parseSwedishOrganizationNumber(
     canonical: `16${tenDigits}`,
     gender: null,
     scheme: Scheme.SeOrganizationNumber,
+    synthetic: false,
   };
 }

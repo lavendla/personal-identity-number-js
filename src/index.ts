@@ -5,6 +5,9 @@ export type { ParseOptions } from "./parseOptions.js";
 export { forCenturyCompleteInput } from "./parseOptions.js";
 export { ParseOutcome } from "./parseOutcome.js";
 export { PersonalIdentityNumber } from "./personalIdentityNumber.js";
+// A namespace object rather than loose functions, so the surface matches PHP's
+// TestNumbers class member for member.
+export * as TestNumbers from "./testNumbers.js";
 
 import { PersonalIdentityNumber } from "./personalIdentityNumber.js";
 

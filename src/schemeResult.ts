@@ -20,10 +20,17 @@ import type { Gender, Scheme } from "./enums.js";
  * ParseFailure, and the existing code discriminates that union with
  * `typeof parsed === "string"`. A runtime class would add a second, redundant
  * way to ask the same question.
+ *
+ * `synthetic` is true only for a value accepted under Skatteetaten/Digdir's
+ * `+80` test-data convention with `allowSyntheticNumbers` set. Every other
+ * scheme has no such convention and sets it false explicitly, rather than
+ * defaulting the field, so a future scheme that forgets it fails to compile
+ * instead of silently reporting an ordinary number as a test one.
  */
 export interface SchemeResult {
   readonly birthTime: BirthTime | null;
   readonly canonical: string;
   readonly gender: Gender | null;
   readonly scheme: Scheme;
+  readonly synthetic: boolean;
 }

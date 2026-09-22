@@ -164,6 +164,7 @@ function accept(groups: Groups, birthTime: BirthTime): SchemeResult {
     scheme: isCoordinationNumber(groups)
       ? Scheme.SeCoordinationNumber
       : Scheme.SePersonalNumber,
+    synthetic: false,
   };
 }
 

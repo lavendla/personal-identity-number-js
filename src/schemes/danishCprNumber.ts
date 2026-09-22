@@ -61,5 +61,6 @@ export function parseDanishCprNumber(
     canonical: `${groups.day}${groups.month}${groups.year}${groups.serial}`,
     gender: serial % 2 === 1 ? Gender.Male : Gender.Female,
     scheme: Scheme.DkCprNumber,
+    synthetic: false,
   };
 }

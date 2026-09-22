@@ -15,24 +15,13 @@ import type { PersonalIdentityNumber } from "../src/personalIdentityNumber.js";
 import {
   type FixtureCase,
   loadFixtures,
-  referenceDateFor,
+  parseOptionsFor,
 } from "../tests/conformance/fixtures.js";
 
 /** Every rendering the dump asks for, in the fixed order they are emitted. */
 const GOLDEN_FORMAT_KEYS = ["canonical", "display", "masked", "short"] as const;
 
 type GoldenValue = string | null | { readonly [key: string]: GoldenValue };
-
-function parseOptionsFor(fixture: FixtureCase) {
-  const flags = fixture.options ?? {};
-
-  return {
-    allowCoordinationNumber: flags.allowCoordinationNumber ?? true,
-    allowOrganizationNumber: flags.allowOrganizationNumber ?? true,
-    allowUnknownBirthNumber: flags.allowUnknownBirthNumber ?? true,
-    referenceDate: referenceDateFor(fixture.referenceDate),
-  };
-}
 
 function explainFixture(fixture: FixtureCase) {
   // An absent issuedBy means no country is named, so every scheme runs. That is

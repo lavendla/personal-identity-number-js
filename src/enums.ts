@@ -1,3 +1,6 @@
+import type { SchemeMetadataEntry } from "./generated/specData.js";
+import { SCHEME_METADATA } from "./generated/specData.js";
+
 /**
  * The national registry that issued a number — never where a person lives.
  *
@@ -18,6 +21,9 @@ export const Scheme = {
   SeCoordinationNumber: "se-coordination-number",
   SeOrganizationNumber: "se-organization-number",
   DkCprNumber: "dk-cpr-number",
+  NoNationalIdentityNumber: "no-national-identity-number",
+  NoDNumber: "no-d-number",
+  FiPersonalIdentityCode: "fi-personal-identity-code",
 } as const;
 export type Scheme = (typeof Scheme)[keyof typeof Scheme];
 
@@ -40,6 +46,14 @@ export const ParseFailure = {
    * tell them apart.
    */
   ImplausibleBirthDate: "implausible-birth-date",
+  /**
+   * The number carries Skatteetaten/Digdir's `+80` synthetic-month convention
+   * used for test data, and `allowSyntheticNumbers` was not set to permit it.
+   * A statement about the value, not the request: recognizedCountry is not
+   * suppressed for this failure, since the caller may also have named the
+   * wrong country.
+   */
+  SyntheticNumber: "synthetic-number",
 } as const;
 export type ParseFailure = (typeof ParseFailure)[keyof typeof ParseFailure];
 
@@ -58,12 +72,52 @@ export const Format = {
 } as const;
 export type Format = (typeof Format)[keyof typeof Format];
 
+/**
+ * Checked rather than cast, mirroring PHP's `Country::from()`, which throws on a
+ * code the enum does not have. A cast would make the two runtimes disagree about
+ * a spec file that named a country the Country enum does not carry: PHP would
+ * refuse and TypeScript would hand the caller a string that only claims to be a
+ * Country.
+ *
+ * Shared by every reader of generated spec data that is keyed by country code —
+ * SCHEME_METADATA here and COUNTRY_SHAPES in countryRecognizer.ts — rather than
+ * each keeping its own copy, which is exactly the duplication spec/ exists to
+ * prevent one level up.
+ */
+export function countryOf(countryCode: string): Country {
+  const known = Object.values(Country).find((value) => value === countryCode);
+
+  if (known === undefined) {
+    throw new RangeError(
+      `spec/ declares a country the Country enum does not have: ${countryCode}`
+    );
+  }
+
+  return known;
+}
+
+/**
+ * Every metadata accessor below reads from here rather than branching on the
+ * scheme itself, so a scheme added to spec/schemes/ without a SCHEME_METADATA
+ * entry fails loudly here instead of silently falling through an else-branch
+ * or a switch missing a case.
+ */
+function schemeMetadataFor(scheme: Scheme): SchemeMetadataEntry {
+  const metadata = SCHEME_METADATA[scheme];
+
+  if (metadata === undefined) {
+    throw new RangeError(`no scheme metadata for ${scheme}`);
+  }
+
+  return metadata;
+}
+
 export function schemeCountry(scheme: Scheme): Country {
-  return scheme === Scheme.DkCprNumber ? Country.Denmark : Country.Sweden;
+  return countryOf(schemeMetadataFor(scheme).country);
 }
 
 export function schemeIsPerson(scheme: Scheme): boolean {
-  return scheme !== Scheme.SeOrganizationNumber;
+  return schemeMetadataFor(scheme).isPerson;
 }
 
 /**
@@ -75,7 +129,7 @@ export function schemeIsPerson(scheme: Scheme): boolean {
  * canonical() still carries it, and that is the value applications index on.
  */
 export function schemeDisplayElision(scheme: Scheme): number {
-  return scheme === Scheme.SeOrganizationNumber ? 2 : 0;
+  return schemeMetadataFor(scheme).displayElision;
 }
 
 /**
@@ -89,20 +143,26 @@ export function schemeDisplayElision(scheme: Scheme): number {
  * version asked schemeCarriesCentury(), which answered true for organization
  * numbers because their `16` occupies the same two positions, and made
  * Format.Short throw ReferenceDateRequired for a value that has no age.
+ *
+ * Norway and Finland are false for the same reason as Denmark, by a different
+ * route: Norway's century lives in the individnummer rather than a separate
+ * marker, and Finland's century marker is load-bearing under decree 690/2022, so
+ * neither is ever elided from any written form.
  */
 export function schemeShortFormElidesCentury(scheme: Scheme): boolean {
-  return (
-    scheme === Scheme.SePersonalNumber || scheme === Scheme.SeCoordinationNumber
-  );
+  return schemeMetadataFor(scheme).shortFormElidesCentury;
 }
 
-export function schemeDisplaySplit(scheme: Scheme): number {
-  switch (scheme) {
-    case Scheme.SePersonalNumber:
-    case Scheme.SeCoordinationNumber:
-      return 8;
-    case Scheme.SeOrganizationNumber:
-    case Scheme.DkCprNumber:
-      return 6;
-  }
+/**
+ * Where Format.Display inserts its separator into the canonical form, or null
+ * when the canonical form already carries one.
+ *
+ * Null only for Finland, and it is a real answer rather than a missing one: a
+ * Finnish code's intermediate character sits at exactly the position a
+ * separator would be inserted at, and decree 690/2022 makes it part of the
+ * identity, so there is nothing to insert. See
+ * spec/schemes/fi/personal-identity-code.json's displaySplitNote.
+ */
+export function schemeDisplaySplit(scheme: Scheme): number | null {
+  return schemeMetadataFor(scheme).displaySplit;
 }

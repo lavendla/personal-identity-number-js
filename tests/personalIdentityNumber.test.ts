@@ -6,6 +6,15 @@ import { PersonalIdentityNumber } from "../src/personalIdentityNumber.js";
 
 const VALID = "190312049802";
 
+// Individual 101, fnr-499-000 series, from
+// spec/sources/norway-synthetic/generated.csv -- the written month is 84,
+// which decodes to April under the Tenor +80 convention. Same value
+// norwegianNationalIdentityNumber.test.ts calls SYNTHETIC_MALE.
+const SYNTHETIC_NORWEGIAN = "05847510147";
+
+// MedCom reserved serial, resolving to 1948-12-25.
+const MEDCOM_DANISH = "251248-9996";
+
 function parse(): PersonalIdentityNumber {
   return PersonalIdentityNumber.parse(VALID, Country.Sweden, {
     referenceDate: new Date("2026-08-16T00:00:00Z"),
@@ -187,5 +196,34 @@ describe("PersonalIdentityNumber", () => {
     );
 
     expect(first.equals(second)).toBe(false);
+  });
+
+  test("reports whether a parsed number came from a test range", () => {
+    const number = PersonalIdentityNumber.parse(
+      SYNTHETIC_NORWEGIAN,
+      Country.Norway,
+      {
+        allowSyntheticNumbers: true,
+        referenceDate: null,
+      }
+    );
+
+    expect(number.isSynthetic()).toBe(true);
+  });
+
+  test("is false for a number from a real registry", () => {
+    const number = PersonalIdentityNumber.parse(
+      MEDCOM_DANISH,
+      Country.Denmark,
+      {
+        referenceDate: null,
+      }
+    );
+
+    expect(number.isSynthetic()).toBe(false);
+  });
+
+  test("is false for a Swedish number, so the field is not accidentally Norway-shaped", () => {
+    expect(parse().isSynthetic()).toBe(false);
   });
 });

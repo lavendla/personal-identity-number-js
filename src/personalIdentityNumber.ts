@@ -1,6 +1,6 @@
 import type { BirthTime } from "./birthTime.js";
 import {
-  Country,
+  type Country,
   Format,
   type Gender,
   ParseFailure,
@@ -11,6 +11,7 @@ import {
   schemeIsPerson,
   schemeShortFormElidesCentury,
 } from "./enums.js";
+import { REQUEST_LEVEL_FAILURES } from "./generated/specData.js";
 import { normalize } from "./normalizer.js";
 import { ParseException } from "./parseException.js";
 import {
@@ -19,11 +20,8 @@ import {
   resolveParseOptions,
 } from "./parseOptions.js";
 import { ParseOutcome } from "./parseOutcome.js";
-import type { SchemeResult } from "./schemeResult.js";
-import { parseDanishCprNumber } from "./schemes/danishCprNumber.js";
-import { recognizeForeignNumber } from "./schemes/recognizeOnly.js";
-import { parseSwedishOrganizationNumber } from "./schemes/swedishOrganizationNumber.js";
-import { parseSwedishPersonalNumber } from "./schemes/swedishPersonalNumber.js";
+import { recognizeCountry } from "./schemes/countryRecognizer.js";
+import { SUPPORTED_COUNTRIES, schemeResultsFor } from "./supportedSchemes.js";
 
 const inspectCustom = Symbol.for("nodejs.util.inspect.custom");
 
@@ -33,7 +31,8 @@ export class PersonalIdentityNumber {
     private readonly canonicalValue: string,
     private readonly birth: BirthTime | null,
     private readonly genderValue: Gender | null,
-    private readonly referenceDate: Date | null
+    private readonly referenceDate: Date | null,
+    private readonly syntheticValue: boolean
   ) {}
 
   static parse(
@@ -91,53 +90,19 @@ export class PersonalIdentityNumber {
   }
 
   /**
-   * The registry. A country joins by appearing here and in resultsFor().
+   * The registry. A country joins by appearing here and in
+   * supportedSchemes.ts's schemeResultsFor().
    *
    * A named country narrows this to that country alone; a null country runs
    * every scheme, which is what lets detect() report a value valid under more
    * than one registry rather than picking a winner.
    */
   private static countriesToTry(issuedBy: Country | null): readonly Country[] {
-    const supported: readonly Country[] = [Country.Sweden, Country.Denmark];
-
     if (issuedBy === null) {
-      return supported;
+      return SUPPORTED_COUNTRIES;
     }
 
-    return supported.includes(issuedBy) ? [issuedBy] : [];
-  }
-
-  /**
-   * Every scheme a country has, each returning its own result. Sweden has two,
-   * so a Swedish value is offered to both — and the organization scheme has to
-   * run even when the caller excluded organization numbers, because reporting
-   * SchemeNotAllowed requires recognising the number first.
-   */
-  private static resultsFor(
-    country: Country,
-    normalized: string,
-    options: ResolvedParseOptions
-  ): readonly (SchemeResult | ParseFailure)[] {
-    switch (country) {
-      case Country.Sweden:
-        return [
-          parseSwedishPersonalNumber(
-            normalized,
-            options.referenceDate,
-            options.allowCoordinationNumber,
-            options.allowUnknownBirthNumber
-          ),
-          parseSwedishOrganizationNumber(
-            normalized,
-            options.allowOrganizationNumber
-          ),
-        ];
-      case Country.Denmark:
-        return [parseDanishCprNumber(normalized, options.referenceDate)];
-      case Country.Norway:
-      case Country.Finland:
-        return [ParseFailure.CountryNotSupported];
-    }
+    return SUPPORTED_COUNTRIES.includes(issuedBy) ? [issuedBy] : [];
   }
 
   /**
@@ -170,6 +135,11 @@ export class PersonalIdentityNumber {
     "impossible-date": 3,
     "future-birth-date": 3,
     "implausible-birth-date": 3,
+    // Norway's checksum is computed after the +80 offset is added, so a
+    // synthetic number passes modulus-11 like any other -- this is a refusal
+    // about the decoded month, ranked with the other checksum-passing,
+    // date-derived refusals rather than above or below them.
+    "synthetic-number": 3,
     "century-required": 4,
     "reference-date-required": 4,
     "country-not-supported": 4,
@@ -209,11 +179,7 @@ export class PersonalIdentityNumber {
     const failures: ParseFailure[] = [];
 
     for (const country of countries) {
-      for (const parsed of PersonalIdentityNumber.resultsFor(
-        country,
-        normalized,
-        options
-      )) {
+      for (const parsed of schemeResultsFor(country, normalized, options)) {
         if (typeof parsed === "string") {
           failures.push(parsed);
           continue;
@@ -225,7 +191,8 @@ export class PersonalIdentityNumber {
             parsed.canonical,
             parsed.birthTime,
             parsed.gender,
-            options.referenceDate
+            options.referenceDate,
+            parsed.synthetic
           )
         );
       }
@@ -236,7 +203,7 @@ export class PersonalIdentityNumber {
     }
 
     // Consulted only once every real scheme has refused, because a recognition is
-    // not a candidate: a recognize-only scheme produces no number, so detect()
+    // not a candidate: recognizeCountry() produces no number, so detect()
     // cannot report one and succeeded() stays false.
     //
     // That ordering is also the answer to the Denmark/Finland collision. A Finnish
@@ -244,7 +211,26 @@ export class PersonalIdentityNumber {
     // Danish CPR number, and most such codes parse as valid Danish ones — so a
     // parse outranking a recognition is what keeps `131052-3085` Danish rather
     // than reclassifying it as foreign.
-    const recognized = recognizeForeignNumber(normalized);
+    //
+    // Excludes every country already consulted, not only a single named one:
+    // with no country named, `countries` is every supported country, and
+    // without this a value that fails both Swedish schemes would be reported
+    // as looking Swedish — the exact "it refused it and it looks like itself"
+    // noise this exists to prevent.
+    //
+    // The caller's referenceDate and allowSyntheticNumbers travel through
+    // unchanged, because the question a hint answers is "does this date
+    // exist" and "would this caller accept a value built under the
+    // registry's own test-data convention", not "does it exist relative to
+    // options nobody asked about". The other allow* flags do not travel:
+    // recognizeCountry() asks its own permissive question for a supported
+    // country. See countryRecognizer.ts.
+    const recognized = recognizeCountry(
+      normalized,
+      countries,
+      options.referenceDate,
+      options.allowSyntheticNumbers
+    );
 
     if (recognized !== null) {
       failures.push(ParseFailure.UnsupportedScheme);
@@ -275,14 +261,29 @@ export class PersonalIdentityNumber {
 
     const failure = PersonalIdentityNumber.mostSpecificFailure(failures);
 
-    // The recognized country rides along only with UnsupportedScheme, which is the
-    // contract both READMEs already document. A more specific refusal won because
-    // the caller named a country and that country had a real objection; attaching
-    // a foreign country to it would report two answers to one question.
+    // Attached regardless of which failure won, with one exception below. A
+    // named country's own scheme can refuse for a reason more specific than
+    // UnsupportedScheme — Sweden saying ChecksumMismatch to a value Denmark's
+    // own scheme genuinely parses — and the hint is exactly as informative
+    // attached to that refusal as it would be attached to UnsupportedScheme.
+    // Withholding it there would report less than the package actually
+    // knows.
+    //
+    // Suppressed for a request-level failure. CenturyRequired and
+    // SchemeNotAllowed mean the asked country's own scheme would have parsed
+    // the value given different options (a reference date, an allow* flag),
+    // so recognizedCountry() would tell the caller they may have named the
+    // wrong country when the actual problem is the request — pointing them
+    // at the wrong fix while they are holding a perfectly good number. See
+    // spec/error-codes.json's requestLevelFailuresNote.
     return ParseOutcome.failed(
       failure,
-      failure === ParseFailure.UnsupportedScheme ? recognized : null
+      PersonalIdentityNumber.isRequestLevelFailure(failure) ? null : recognized
     );
+  }
+
+  private static isRequestLevelFailure(failure: ParseFailure): boolean {
+    return (REQUEST_LEVEL_FAILURES as readonly string[]).includes(failure);
   }
 
   /**
@@ -362,6 +363,16 @@ export class PersonalIdentityNumber {
     return this.genderValue;
   }
 
+  /**
+   * True only for a value accepted under Skatteetaten/Digdir's `+80`
+   * test-data convention with `allowSyntheticNumbers` set. See the comment
+   * on SchemeResult's `synthetic` field for why every other scheme reports
+   * false explicitly rather than by default.
+   */
+  isSynthetic(): boolean {
+    return this.syntheticValue;
+  }
+
   ageOn(referenceDate: Date): number | null {
     const birthDate = this.birthDate();
 
@@ -407,6 +418,14 @@ export class PersonalIdentityNumber {
       schemeDisplayElision(this.schemeValue)
     );
     const split = schemeDisplaySplit(this.schemeValue);
+
+    // Finland. Its canonical form already carries its intermediate character at
+    // the position a separator would go, and that character is part of the
+    // identity under decree 690/2022 rather than punctuation -- so the written
+    // form is the canonical form and there is nothing to insert.
+    if (split === null) {
+      return shown;
+    }
 
     return `${shown.slice(0, split)}-${shown.slice(split)}`;
   }

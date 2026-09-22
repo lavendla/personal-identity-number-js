@@ -1,0 +1,61 @@
+import { describe, expect, test } from "vitest";
+import { Scheme, schemeCountry } from "../src/enums.js";
+import { PersonalIdentityNumber } from "../src/personalIdentityNumber.js";
+import { draw, pool } from "../src/testNumbers.js";
+
+const POOLED_SCHEMES = [
+  Scheme.SePersonalNumber,
+  Scheme.SeCoordinationNumber,
+  Scheme.DkCprNumber,
+];
+
+// After the newest cohort's last birth date. Skatteverket's 2026 series runs to
+// 2026-12-31, and a birth date in the future is implausible rather than invalid
+// -- so an earlier reference date would fail two hundred perfectly good numbers
+// and say nothing about the pool.
+const REFERENCE_DATE = new Date(Date.UTC(2027, 0, 1));
+
+describe.each(POOLED_SCHEMES)("%s", (scheme) => {
+  test("it pools numbers for the scheme", () => {
+    expect(pool(scheme).length).toBeGreaterThan(0);
+  });
+
+  // The pool's whole promise is that a drawn value is a usable identity number,
+  // so the library validates its own data rather than trusting the source files
+  // to have stayed well-formed through codegen.
+  test("it pools only valid numbers", () => {
+    const invalid = pool(scheme).filter(
+      (number) =>
+        !PersonalIdentityNumber.validates(number, schemeCountry(scheme), {
+          referenceDate: REFERENCE_DATE,
+        })
+    );
+
+    expect(invalid).toEqual([]);
+  });
+});
+
+test("it draws the same number for the same key", () => {
+  expect(draw(Scheme.SePersonalNumber, "customer:no-email-charles")).toBe(
+    draw(Scheme.SePersonalNumber, "customer:no-email-charles")
+  );
+});
+
+test("it draws different numbers for different keys", () => {
+  expect(draw(Scheme.SePersonalNumber, "customer:no-email-charles")).not.toBe(
+    draw(Scheme.SePersonalNumber, "deceased:margareta-svensson")
+  );
+});
+
+test("it draws from the pool", () => {
+  expect(pool(Scheme.DkCprNumber)).toContain(
+    draw(Scheme.DkCprNumber, "customer:erik-svensson")
+  );
+});
+
+// Loud rather than empty: a scheme gains a pool by someone adding an official
+// published source for it, and silently returning nothing would let a consumer
+// seed a country it has no safe numbers for.
+test("it refuses a scheme with no pool", () => {
+  expect(() => pool(Scheme.NoNationalIdentityNumber)).toThrow(RangeError);
+});

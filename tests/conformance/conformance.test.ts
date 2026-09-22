@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { Country } from "../../src/enums.js";
 import { Format } from "../../src/enums.js";
-import { explain } from "../../src/index.js";
-import { loadFixtures, referenceDateFor } from "./fixtures.js";
+import { detect, explain } from "../../src/index.js";
+import { loadFixtures, parseOptionsFor } from "./fixtures.js";
 
 const cases = loadFixtures();
 
@@ -10,10 +10,11 @@ function outcomeFor(item: (typeof cases)[number]) {
   // An absent issuedBy means no country is named, so every scheme runs. That is
   // how an ambiguity fixture asks its question — the collision is a property of
   // asking without a country, not of the value.
-  return explain(item.input, (item.issuedBy ?? null) as Country | null, {
-    ...item.options,
-    referenceDate: referenceDateFor(item.referenceDate),
-  });
+  return explain(
+    item.input,
+    (item.issuedBy ?? null) as Country | null,
+    parseOptionsFor(item)
+  );
 }
 
 /**
@@ -98,6 +99,23 @@ describe.each(cases.map((item) => [item.id, item] as const))(
 
     test.runIf(item.isPerson !== undefined)("isPerson matches", () => {
       expect(outcomeFor(item).number()?.isPerson()).toBe(item.isPerson);
+    });
+
+    /**
+     * Sorted both sides, because "which registries accept this" is a set and
+     * the order candidates come back in is scheme-registration order — an
+     * implementation detail no fixture should be pinning by accident.
+     *
+     * Always calls detect(), which names no country, regardless of whether the
+     * fixture carries an issuedBy: detect()'s whole question is what the value
+     * is when nobody says.
+     */
+    test.runIf(item.detected !== undefined)("detected schemes match", () => {
+      const schemes = detect(item.input, parseOptionsFor(item))
+        .map((candidate) => candidate.scheme())
+        .sort();
+
+      expect(schemes).toStrictEqual([...(item.detected ?? [])].sort());
     });
   }
 );

@@ -4,12 +4,28 @@ import { join, resolve } from "node:path";
 export interface FixtureOptions {
   allowCoordinationNumber?: boolean;
   allowOrganizationNumber?: boolean;
+  // Defaults false, mirroring ParseOptions' own restrictive default -- a
+  // fixture that wants a synthetic value to parse must opt in explicitly,
+  // same as any real caller would.
+  allowSyntheticNumbers?: boolean;
   allowUnknownBirthNumber?: boolean;
 }
 
 export interface FixtureCase {
   birthDate?: string;
   canonical?: string;
+  /**
+   * Every scheme detect() reports for this input, in any order. Only meaningful
+   * for a fixture with no `issuedBy`, since naming a country is what collapses
+   * an ambiguity -- so it is the ambiguity corpus's own assertion: two entries
+   * for a real collision, one for a pair that only looks like it collides.
+   *
+   * Asserted by both conformance harnesses rather than recorded in
+   * spec/golden.json, which carries no candidate list. That is the same footing
+   * `gender`, `birthDate` and `isPerson` are already on: the two runtimes are
+   * proven to agree because both are checked against this one array.
+   */
+  detected?: readonly string[];
   failure?: string;
   formats?: Record<string, string>;
   gender?: string;
@@ -64,6 +80,25 @@ export function referenceDateFor(
   }
 
   return new Date(value.includes("T") ? value : `${value}T00:00:00Z`);
+}
+
+/**
+ * The single reader of a fixture's `options`, shared by conformance.test.ts
+ * and dumpGolden.ts. Spreading `fixture.options` rather than enumerating its
+ * keys means a newly added `ParseOptions` flag is honoured here the moment a
+ * fixture sets it, with nothing to update in this file -- which is exactly
+ * what the two dump scripts got wrong before this function existed: each
+ * enumerated its own four flags by hand, so both silently missed
+ * `allowSyntheticNumbers` in the same way and agreed with each other on the
+ * wrong answer. See the PHP twin, FixtureLoader::parseOptions(), which
+ * cannot spread the same way but is likewise the one place PHP reads this
+ * field from.
+ */
+export function parseOptionsFor(fixture: FixtureCase) {
+  return {
+    ...fixture.options,
+    referenceDate: referenceDateFor(fixture.referenceDate),
+  };
 }
 
 export function loadFixtures(): FixtureCase[] {
