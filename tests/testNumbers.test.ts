@@ -35,6 +35,13 @@ describe.each(POOLED_SCHEMES)("%s", (scheme) => {
   });
 });
 
+// MedCom publishes 36 test CPR numbers and all of them fit inside the pool size.
+// 0.3.0 shipped one: the pool filter read each CPR number as a Swedish YYYYMMDD
+// date, so a DDMMYY value such as 0104909989 looked like month 90.
+test("it pools every published Danish number", () => {
+  expect(pool(Scheme.DkCprNumber)).toHaveLength(36);
+});
+
 test("it draws the same number for the same key", () => {
   expect(draw(Scheme.SePersonalNumber, "customer:no-email-charles")).toBe(
     draw(Scheme.SePersonalNumber, "customer:no-email-charles")
