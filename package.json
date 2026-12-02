@@ -1,6 +1,6 @@
 {
   "name": "@lavendla/personal-identity-number",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Validation, formatting and classification of personal identity numbers for Sweden and Denmark",
   "keywords": [
     "personnummer",

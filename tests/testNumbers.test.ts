@@ -7,6 +7,7 @@ const POOLED_SCHEMES = [
   Scheme.SePersonalNumber,
   Scheme.SeCoordinationNumber,
   Scheme.DkCprNumber,
+  Scheme.FiPersonalIdentityCode,
 ];
 
 // After the newest cohort's last birth date. Skatteverket's 2026 series runs to
@@ -40,6 +41,23 @@ describe.each(POOLED_SCHEMES)("%s", (scheme) => {
 // date, so a DDMMYY value such as 0104909989 looked like month 90.
 test("it pools every published Danish number", () => {
   expect(pool(Scheme.DkCprNumber)).toHaveLength(36);
+});
+
+// DVV publishes 22 distinct test codes for its e-identification test
+// environment, all of which fit inside the pool size.
+test("it pools every published Finnish code", () => {
+  expect(pool(Scheme.FiPersonalIdentityCode)).toHaveLength(22);
+});
+
+// DVV states it issues individual numbers between 002 and 899 only, so the
+// 900-999 block is what makes a Finnish code safe to seed: one outside it could
+// be a living person's.
+test("it pools Finnish codes only from the unissued block", () => {
+  const issuable = pool(Scheme.FiPersonalIdentityCode).filter(
+    (code) => Number(code.slice(7, 10)) < 900
+  );
+
+  expect(issuable).toEqual([]);
 });
 
 test("it draws the same number for the same key", () => {
